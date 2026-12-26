@@ -417,6 +417,7 @@ kbd{
           答案已隐藏
         </span>
         <button class="text-btn" id="resetChapterBtn" title="清空当前章节的作答记录">重置本章</button>
+        <button class="text-btn" id="resetMarksBtn" title="清空所有标记题的作答记录（保留标记），方便重新做一遍" hidden>重置标记题</button>
       </div>
     </div>
   </header>
@@ -670,8 +671,11 @@ function renderSidebar(){
 function renderTop(){
   const bank = curBank(), ch = curCh();
   const resetBtn = $('#resetChapterBtn');
+  const resetMarksBtn = $('#resetMarksBtn');
   if(ui.view === 'marks'){
     if(resetBtn) resetBtn.hidden = true;
+    if(resetMarksBtn) resetMarksBtn.hidden = false;
+    disarmChapterReset();
     let tc = 0, xc = 0;
     for(const id of Object.keys(marks)){
       const info = findQuestion(id);
@@ -693,6 +697,8 @@ function renderTop(){
     return;
   }
   if(resetBtn) resetBtn.hidden = false;
+  if(resetMarksBtn) resetMarksBtn.hidden = true;
+  disarmMarksReset();
   $('#crumb').innerHTML = `<b>${esc(bank.name)}</b><span class="tb-sep">/</span><b>第${ch.num}章 ${esc(ch.name)}</b>`;
   const st = chapterStats(ch);
   const accTxt = st.accuracy === null ? '尚无作答记录' : `正确率 <b>${st.accuracy}%</b>`;
@@ -1173,6 +1179,12 @@ function setBank(id){
 
 /* reset chapter with two-step confirm */
 let resetArmed = false, resetTimer = null;
+function disarmChapterReset(){
+  clearTimeout(resetTimer);
+  resetArmed = false;
+  const btn = $('#resetChapterBtn');
+  if(btn){ btn.classList.remove('armed'); btn.textContent = '重置本章'; }
+}
 function onResetClick(){
   const btn = $('#resetChapterBtn');
   if(!resetArmed){
@@ -1194,6 +1206,46 @@ function onResetClick(){
   ui.idx = 0;
   render();
   window.scrollTo({top:0, behavior:'smooth'});
+}
+
+/* reset all marked questions with two-step confirm (keep marks, clear answer records only) */
+let resetMarksArmed = false, resetMarksTimer = null;
+function disarmMarksReset(){
+  clearTimeout(resetMarksTimer);
+  resetMarksArmed = false;
+  const btn = $('#resetMarksBtn');
+  if(btn){ btn.classList.remove('armed'); btn.textContent = '重置标记题'; }
+}
+function onResetMarksClick(){
+  const btn = $('#resetMarksBtn');
+  if(!btn) return;
+  if(!resetMarksArmed){
+    resetMarksArmed = true;
+    btn.classList.add('armed');
+    btn.textContent = '再点一次确认重置';
+    clearTimeout(resetMarksTimer);
+    resetMarksTimer = setTimeout(() => { disarmMarksReset(); }, 2800);
+    return;
+  }
+  clearTimeout(resetMarksTimer);
+  resetMarksArmed = false;
+  btn.classList.remove('armed');
+  btn.textContent = '重置标记题';
+  const list = markedList();
+  if(!list.length){ showToast('还没有标记任何题目'); return; }
+  // 只清空所有标记题的作答记录和草稿，保留题目标记，不影响其他题目的记录
+  let cleared = 0;
+  list.forEach(it => {
+    const id = it.q.id;
+    if(progress[id]) cleared++;
+    delete progress[id];
+    delete ui.drafts[id];
+  });
+  ui.markId = list[0].q.id;
+  saveState();
+  render();
+  window.scrollTo({top:0, behavior:'smooth'});
+  showToast(cleared ? `已重置 ${cleared} 道标记题的作答记录，可重新做一遍` : '标记题当前都是未做状态');
 }
 
 /* drawer */
@@ -1244,6 +1296,7 @@ document.addEventListener('click', e => {
   if(e.target.closest('#prevPageBtn')){ go(-1); return; }
   if(e.target.closest('#nextPageBtn')){ go(1); return; }
   if(e.target.closest('#resetChapterBtn')){ onResetClick(); return; }
+  if(e.target.closest('#resetMarksBtn')){ onResetMarksClick(); return; }
   if(e.target.closest('#menuBtn')){ openDrawer(); return; }
   if(e.target.closest('#overlay')){ closeDrawer(); return; }
 });
